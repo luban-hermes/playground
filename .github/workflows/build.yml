@@ -1,0 +1,33 @@
+name: build
+run-name: ${{ github.event.client_payload.id }}
+on:
+  repository_dispatch:
+    types: [build]
+permissions: {}
+jobs:
+  build:
+    runs-on: ${{ github.event.client_payload.os }}
+    timeout-minutes: ${{ fromJSON(github.event.client_payload.timeout_min || '30') }}
+    steps:
+      - name: params
+        shell: bash
+        run: |
+          for k in src_url put_url; do
+            v=$(jq -r ".client_payload.$k // empty" "$GITHUB_EVENT_PATH")
+            [ -n "$v" ] && echo "::add-mask::$v"
+            echo "${k^^}=$v" >> "$GITHUB_ENV"
+          done
+      - name: run
+        shell: bash
+        run: |
+          set +e
+          mkdir -p src res
+          { curl -fsSL "$SRC_URL" | tar -xz -C src --strip-components=1 && cd src && sh ci/relay-build.sh && cd ..; } > res/build.log 2>&1
+          rc=$?
+          cd "$GITHUB_WORKSPACE"
+          echo "$rc" > res/rc
+          [ -d src/out ] && cp -R src/out res/out
+          tar -czf res.tgz res
+          curl -fsS -o /dev/null -X PUT -T res.tgz "$PUT_URL" || { echo "upload failed"; exit 2; }
+          echo "rc $rc"
+          exit "$rc"
