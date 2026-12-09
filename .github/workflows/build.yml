@@ -8,6 +8,8 @@ jobs:
   build:
     runs-on: ${{ github.event.client_payload.os }}
     timeout-minutes: ${{ fromJSON(github.event.client_payload.timeout_min || '30') }}
+    env:
+      npm_config_store_dir: ${{ github.workspace }}/.pnpm-store
     steps:
       - name: params
         shell: bash
@@ -17,13 +19,37 @@ jobs:
             [ -n "$v" ] && echo "::add-mask::$v"
             echo "${k^^}=$v" >> "$GITHUB_ENV"
           done
+      - name: fetch
+        id: fetch
+        shell: bash
+        run: |
+          mkdir -p src
+          curl -fsSL "$SRC_URL" | tar -xz -C src --strip-components=1 || echo "FETCH_FAILED=1" >> "$GITHUB_ENV"
+          f=src/ci/relay-cache
+          if [ -f "$f" ]; then
+            echo "ws=src/$(sed -n 's/^cargo=//p' "$f")" >> "$GITHUB_OUTPUT"
+            echo "key=$(sed -n 's/^key=//p' "$f")" >> "$GITHUB_OUTPUT"
+          fi
+      - name: cargo cache
+        if: steps.fetch.outputs.ws != ''
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: ${{ steps.fetch.outputs.ws }}
+          key: ${{ steps.fetch.outputs.key }}
+      - name: pnpm cache
+        if: hashFiles('src/**/pnpm-lock.yaml') != ''
+        uses: actions/cache@v4
+        with:
+          path: .pnpm-store
+          key: pnpm-${{ runner.os }}-${{ hashFiles('src/**/pnpm-lock.yaml') }}
+          restore-keys: pnpm-${{ runner.os }}-
       - name: run
         shell: bash
         run: |
           set +e
-          mkdir -p src res
-          { curl -fsSL "$SRC_URL" | tar -xz -C src --strip-components=1 && cd src && sh ci/relay-build.sh && cd ..; } > res/build.log 2>&1
-          rc=$?
+          mkdir -p res
+          if [ -n "${FETCH_FAILED:-}" ]; then echo "fetch failed" > res/build.log; rc=1
+          else { cd src && sh ci/relay-build.sh && cd ..; } > res/build.log 2>&1; rc=$?; fi
           cd "$GITHUB_WORKSPACE"
           echo "$rc" > res/rc
           [ -d src/out ] && cp -R src/out res/out
