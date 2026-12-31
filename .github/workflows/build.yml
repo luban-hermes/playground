@@ -44,7 +44,7 @@ jobs:
           path: .pnpm-store
           key: pnpm-${{ runner.os }}-${{ hashFiles('src/**/pnpm-lock.yaml') }}
           restore-keys: pnpm-${{ runner.os }}-
-      # macOS（macos-14，Apple 芯片，Loki #2099）：pnpm store 检查与出包各一份（按 ci/relay-cache 的 key 区分）；Rust 依赖缓存同上（cargo cache 按 key 区分）
+      # macOS（macos-15，Apple 芯片；GitHub 已不支持 macos-14，Loki #2099）：pnpm store 检查与出包各一份（按 ci/relay-cache 的 key 区分）；Rust 依赖缓存同上（cargo cache 按 key 区分）
       - name: pnpm cache (macOS)
         if: runner.os == 'macOS' && hashFiles('src/**/pnpm-lock.yaml') != ''
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
