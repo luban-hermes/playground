@@ -17,7 +17,8 @@ jobs:
           for k in src_url put_url; do
             v=$(jq -r ".client_payload.$k // empty" "$GITHUB_EVENT_PATH")
             [ -n "$v" ] && echo "::add-mask::$v"
-            echo "${k^^}=$v" >> "$GITHUB_ENV"
+            # 不用 ${k^^}：macOS 自带 bash 3.2 不认（Loki #2099）
+            echo "$(printf %s "$k" | tr a-z A-Z)=$v" >> "$GITHUB_ENV"
           done
       - name: fetch
         id: fetch
@@ -37,12 +38,20 @@ jobs:
           workspaces: ${{ steps.fetch.outputs.ws }}
           key: ${{ steps.fetch.outputs.key }}
       - name: pnpm cache
-        if: hashFiles('src/**/pnpm-lock.yaml') != ''
+        if: runner.os != 'macOS' && hashFiles('src/**/pnpm-lock.yaml') != ''
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: .pnpm-store
           key: pnpm-${{ runner.os }}-${{ hashFiles('src/**/pnpm-lock.yaml') }}
           restore-keys: pnpm-${{ runner.os }}-
+      # macOS（macos-14，Apple 芯片，Loki #2099）：pnpm store 检查与出包各一份（按 ci/relay-cache 的 key 区分）；Rust 依赖缓存同上（cargo cache 按 key 区分）
+      - name: pnpm cache (macOS)
+        if: runner.os == 'macOS' && hashFiles('src/**/pnpm-lock.yaml') != ''
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: .pnpm-store
+          key: pnpm-${{ runner.os }}-${{ steps.fetch.outputs.key }}-${{ hashFiles('src/**/pnpm-lock.yaml') }}
+          restore-keys: pnpm-${{ runner.os }}-${{ steps.fetch.outputs.key }}-
       - name: run
         shell: bash
         run: |
