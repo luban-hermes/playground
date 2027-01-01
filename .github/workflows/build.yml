@@ -30,6 +30,8 @@ jobs:
           if [ -f "$f" ]; then
             echo "ws=src/$(sed -n 's/^cargo=//p' "$f")" >> "$GITHUB_OUTPUT"
             echo "key=$(sed -n 's/^key=//p' "$f")" >> "$GITHUB_OUTPUT"
+            # save=0：只恢复不保存（Loki #2133：PR 与分支出包不存，只有 main 和标签存；没有这一行时照旧保存，兼容旧提交）
+            echo "save=$(sed -n 's/^save=//p' "$f")" >> "$GITHUB_OUTPUT"
           fi
       - name: cargo cache
         if: steps.fetch.outputs.ws != ''
@@ -37,6 +39,7 @@ jobs:
         with:
           workspaces: ${{ steps.fetch.outputs.ws }}
           key: ${{ steps.fetch.outputs.key }}
+          save-if: ${{ steps.fetch.outputs.save != '0' }}
       - name: pnpm cache
         if: runner.os != 'macOS' && hashFiles('src/**/pnpm-lock.yaml') != ''
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
@@ -45,8 +48,9 @@ jobs:
           key: pnpm-${{ runner.os }}-${{ hashFiles('src/**/pnpm-lock.yaml') }}
           restore-keys: pnpm-${{ runner.os }}-
       # macOS（macos-15，Apple 芯片；GitHub 已不支持 macos-14，Loki #2099）：pnpm store 检查与出包各一份（按 ci/relay-cache 的 key 区分）；Rust 依赖缓存同上（cargo cache 按 key 区分）
+      # macos-check 不用 pnpm（没有 .pnpm-store，保存时报 Path Validation Error），不挂（Loki #2133）
       - name: pnpm cache (macOS)
-        if: runner.os == 'macOS' && hashFiles('src/**/pnpm-lock.yaml') != ''
+        if: runner.os == 'macOS' && steps.fetch.outputs.key != 'macos-check' && hashFiles('src/**/pnpm-lock.yaml') != ''
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: .pnpm-store
